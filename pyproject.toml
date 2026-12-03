@@ -3,7 +3,7 @@ name = "pySigma-backend-athena"
 dynamic = [ "version", "classifiers" ]
 description = "pySigma athena backend"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11,<4.0"
 license = { text = "MIT" }
 keywords = ["sigma", "pySigma", "athena", "aws"]
 authors = [
@@ -36,7 +36,7 @@ packages = [
 ]
 
 [tool.poetry.dependencies]
-python = "^3.10"
+python = "^3.11"
 pysigma = "^1.0.0"
 
 [tool.poetry.group.dev.dependencies]
