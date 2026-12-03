@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-This project has no tagged release yet. Security fixes are made on the `main` branch.
+Security fixes go into the latest release and the `main` branch. Older releases are not patched; please upgrade.
 
 ## Reporting a vulnerability
 
