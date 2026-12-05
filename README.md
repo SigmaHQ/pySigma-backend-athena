@@ -258,6 +258,16 @@ Run the test suite:
 pytest
 ```
 
+`tests/test_backend_athena_connect.py` runs converted queries against a real Trino instance, the engine Athena is
+based on. Start one with:
+
+```bash
+docker run --rm -p 8080:8080 trinodb/trino
+```
+
+The tests are skipped if Trino is not reachable at `TRINO_URL` (default `http://localhost:8080`), unless
+`TRINO_REQUIRED` is set, as in CI. Differences between Athena and Trino are not covered by these tests.
+
 ---
 
 ## Maintainers
