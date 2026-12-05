@@ -205,10 +205,6 @@ detection:
 """,
             {3},
             id="not-missing-field",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="NOT on a missing (NULL) field evaluates to NULL in SQL, so rows without the field don't match negated conditions",
-            ),
         ),
         pytest.param(
             """
@@ -254,10 +250,6 @@ detection:
 """,
             {1},
             id="backslash-equals",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="Backslashes are escaped in plain string literals, but Trino only knows backslash escapes in LIKE patterns with ESCAPE",
-            ),
         ),
         pytest.param(
             """
@@ -269,10 +261,6 @@ detection:
 """,
             {1},
             id="backslash-value-list",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="Backslashes are escaped in plain string literals, but Trino only knows backslash escapes in LIKE patterns with ESCAPE",
-            ),
         ),
         pytest.param(
             """
@@ -356,10 +344,6 @@ detection:
 """,
             {1},
             id="quote-in-value",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="Single quotes are escaped with a backslash instead of being doubled, which is a syntax error in Trino",
-            ),
         ),
         pytest.param(
             """
@@ -369,10 +353,6 @@ detection:
 """,
             {1},
             id="quote-in-startswith",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="Single quotes are escaped with a backslash instead of being doubled and get lost in LIKE patterns",
-            ),
         ),
         pytest.param(
             """
@@ -391,10 +371,6 @@ detection:
 """,
             {1, 3},
             id="regex-case-insensitive",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="Regular expression flags are dropped",
-            ),
         ),
         pytest.param(
             """
@@ -404,10 +380,6 @@ detection:
 """,
             {1},
             id="regex-with-quote",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="Single quotes in regular expressions are not escaped, which is a syntax error in Trino",
-            ),
         ),
         pytest.param(
             """
@@ -525,6 +497,34 @@ detection:
 """,
             {1},
             id="map-field",
+        ),
+        pytest.param(
+            """
+    sel:
+        image|re: '\\\\System\\d+\\\\cmd\\.exe$'
+    condition: sel
+""",
+            {1},
+            id="regex-with-backslash",
+        ),
+        pytest.param(
+            """
+    sel:
+        fieldA: valueA
+        fieldB: valueB
+    condition: not sel
+""",
+            {2, 3},
+            id="not-and",
+        ),
+        pytest.param(
+            """
+    sel:
+        quote|cased: "it's"
+    condition: sel
+""",
+            {1},
+            id="cased-quote-in-value",
         ),
     ],
 )
