@@ -82,7 +82,7 @@ correlation:
     )
     assert athena_backend.convert(correlation_rule) == [
         """WITH combined_events AS (SELECT * FROM <TABLE> WHERE LOWER(fieldA) = 'value1' AND LOWER(fieldB) = 'value2' """
-        """UNION ALL SELECT * FROM <TABLE> WHERE NOT (LOWER(fieldC) = 'value3' AND LOWER(fieldD) = 'value4')), """
+        """UNION ALL SELECT * FROM <TABLE> WHERE NOT COALESCE(LOWER(fieldC) = 'value3' AND LOWER(fieldD) = 'value4', false)), """
         """event_counts AS (SELECT *, COUNT(*) OVER (PARTITION BY fieldE, fieldF ORDER BY time RANGE BETWEEN INTERVAL '900' SECOND PRECEDING AND CURRENT ROW) as correlation_event_count FROM combined_events) """
         """SELECT * FROM event_counts WHERE correlation_event_count >= 10"""
     ]

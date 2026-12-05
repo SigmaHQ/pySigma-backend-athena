@@ -409,7 +409,7 @@ def test_athena_not_condition(athena_backend: athenaBackend):
         """
             )
         )
-        == ["SELECT * FROM <TABLE> WHERE NOT LOWER(fieldA) = 'valuea'"]
+        == ["SELECT * FROM <TABLE> WHERE NOT COALESCE(LOWER(fieldA) = 'valuea', false)"]
     )
 
 
@@ -433,7 +433,7 @@ def test_athena_nested_condition(athena_backend: athenaBackend):
             )
         )
         == [
-            "SELECT * FROM <TABLE> WHERE LOWER(fieldA) = 'valuea' AND NOT LOWER(fieldB) = 'valueb'"
+            "SELECT * FROM <TABLE> WHERE LOWER(fieldA) = 'valuea' AND NOT COALESCE(LOWER(fieldB) = 'valueb', false)"
         ]
     )
 
