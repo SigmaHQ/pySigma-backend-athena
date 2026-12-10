@@ -19,8 +19,8 @@ from sigma.types import (
     SigmaCasedString,
     SigmaCompareExpression,
     SigmaFieldReference,
+    SigmaRegularExpression,
     SigmaString,
-    SpecialChars,
 )
 
 
@@ -89,7 +89,6 @@ class athenaBaseBackend(TextQueryBackend):
     and_token: ClassVar[str] = "AND"
     not_token: ClassVar[str] = "NOT"
     eq_token: ClassVar[str] = " = "  # Token for field-value equality
-    eq_expression: ClassVar[str] = "LOWER({field}){backend.eq_token}{value}"
 
     # Field quoting and escaping
     field_quote: ClassVar[str] = '"'  # Character to quote field names
@@ -99,38 +98,44 @@ class athenaBaseBackend(TextQueryBackend):
     )
 
     # String value handling
+    # Trino string literals only know one escape: a single quote is doubled. Backslashes are literal
+    # characters, except inside LIKE patterns, where this backend declares '\\' as escape character
+    # for the wildcards % and _ (and itself) with ESCAPE '\'.
     str_quote: ClassVar[str] = "'"  # String quoting character
-    escape_char: ClassVar[str] = "\\"  # Escaping character for strings
+    str_quote_escape: ClassVar[str] = "''"  # Escaped quote inside a string literal
+    escape_char: ClassVar[str] = "\\"  # Escaping character for LIKE patterns
     wildcard_multi: ClassVar[str] = "%"  # Multi-character wildcard
     wildcard_single: ClassVar[str] = "_"  # Single-character wildcard
-    add_escaped: ClassVar[str] = "\\"  # Additional characters to escape
+    add_escaped: ClassVar[str] = "\\"  # Also escaped in LIKE patterns
     filter_chars: ClassVar[str] = ""  # Characters to filter out
     bool_values: ClassVar[Dict[bool, str]] = {True: "true", False: "false"}
 
-    # String matching expressions
-    startswith_expression: ClassVar[str] = r"LOWER({field}) LIKE '{value}%' ESCAPE '\'"
-    endswith_expression: ClassVar[str] = r"LOWER({field}) LIKE '%{value}' ESCAPE '\'"
-    contains_expression: ClassVar[str] = r"LOWER({field}) LIKE '%{value}%' ESCAPE '\'"
+    # String matching expressions. Values with wildcards are converted into a complete LIKE pattern
+    # (see convert_condition_field_eq_val_str), so there are no separate startswith/endswith/contains
+    # templates that would need partial quoting.
+    eq_expression: ClassVar[str] = "LOWER({field}){backend.eq_token}{value}"
     wildcard_match_expression: ClassVar[str] = r"LOWER({field}) LIKE {value} ESCAPE '\'"
+    startswith_expression: ClassVar[Optional[str]] = None
+    endswith_expression: ClassVar[Optional[str]] = None
+    contains_expression: ClassVar[Optional[str]] = None
 
-    # Regular expression handling
+    # Regular expression handling (Trino uses Java pattern syntax). The regular expression is passed
+    # as-is; only single quotes are doubled for the string literal. Sigma regex flags are expressed
+    # as inline flags, e.g. (?i).
     re_expression: ClassVar[str] = "REGEXP_LIKE({field}, '{regex}')"
     re_escape_char: ClassVar[str] = "\\"
     re_escape: ClassVar[Tuple[str]] = ()
-    re_escape_escape_char: bool = True
-    re_flag_prefix: bool = False
+    re_escape_escape_char: bool = False
+    re_flag_prefix: bool = True
 
     # Case-sensitive string matching
     case_sensitive_match_expression: ClassVar[str] = "{field} = {value}"
-    case_sensitive_startswith_expression: ClassVar[str] = (
-        r"{field} LIKE '{value}%' ESCAPE '\'"
+    case_sensitive_wildcard_match_expression: ClassVar[str] = (
+        r"{field} LIKE {value} ESCAPE '\'"
     )
-    case_sensitive_endswith_expression: ClassVar[str] = (
-        r"{field} LIKE '%{value}' ESCAPE '\'"
-    )
-    case_sensitive_contains_expression: ClassVar[str] = (
-        r"{field} LIKE '%{value}%' ESCAPE '\'"
-    )
+    case_sensitive_startswith_expression: ClassVar[Optional[str]] = None
+    case_sensitive_endswith_expression: ClassVar[Optional[str]] = None
+    case_sensitive_contains_expression: ClassVar[Optional[str]] = None
 
     # Numeric comparison operators
     compare_op_expression: ClassVar[str] = "{field} {operator} {value}"
@@ -175,44 +180,43 @@ class athenaBaseBackend(TextQueryBackend):
     def convert_condition_field_eq_val_str(
         self, cond: ConditionFieldEqualsValueExpression, state: ConversionState
     ) -> Union[str, DeferredQueryExpression]:
-        # We track if the string contains special characters here as we need that info in `convert_value_str`,
-        # but don't have access to the original string at that point.
-        state.processing_state["contains_special"] = (
-            isinstance(cond.value, SigmaString) and cond.value.contains_special()
+        """Case-insensitive field = string value: equality for plain strings, LIKE for wildcards."""
+        return self._convert_str_match(
+            cond, self.eq_expression, self.wildcard_match_expression
         )
-
-        result = super().convert_condition_field_eq_val_str(cond, state)
-        return self.fix_wildcard_quotes(cond, result)
 
     def convert_condition_field_eq_val_str_case_sensitive(
         self, cond: ConditionFieldEqualsValueExpression, state: ConversionState
     ) -> Union[str, DeferredQueryExpression]:
-        # We track if the string contains special characters here as we need that info in `convert_value_str`,
-        # but don't have access to the original string at that point.
-        state.processing_state["contains_special"] = (
-            isinstance(cond.value, SigmaString) and cond.value.contains_special()
+        """Case-sensitive field = string value: equality for plain strings, LIKE for wildcards."""
+        return self._convert_str_match(
+            cond,
+            self.case_sensitive_match_expression,
+            self.case_sensitive_wildcard_match_expression,
         )
 
-        result = super().convert_condition_field_eq_val_str_case_sensitive(cond, state)
-        return self.fix_wildcard_quotes(cond, result)
+    def _convert_str_match(
+        self,
+        cond: ConditionFieldEqualsValueExpression,
+        eq_expression: str,
+        like_expression: str,
+    ) -> str:
+        value = cond.value
+        if not isinstance(value, SigmaString):
+            raise TypeError(f"Expected SigmaString for cond.value, got {type(value)}")
 
-    def fix_wildcard_quotes(
-        self, cond: ConditionFieldEqualsValueExpression, value: str
-    ):
-        # We need to deal with the issue that wildcarded values come pre-quoted.
-        if cond.value.startswith(SpecialChars.WILDCARD_MULTI) and cond.value.endswith(
-            SpecialChars.WILDCARD_MULTI
-        ):
-            # Tidy up: '%'valueB'%'
-            return re.sub(r"'%'(.+)'%'", r"'%\1%'", value)
-        elif cond.value.startswith(SpecialChars.WILDCARD_MULTI):
-            # Tidy up: '%'valueD''
-            return value.replace("''", "'").replace("%'", "%")
-        elif cond.value.endswith(SpecialChars.WILDCARD_MULTI):
-            # Tidy up: ''valueC'%'
-            return value.replace("''", "'").replace("'%", "%")
+        if value.contains_special():
+            expression = like_expression
+            converted = self.convert_value_like(value)
+        else:
+            expression = eq_expression
+            converted = self.convert_value_str_literal(value)
 
-        return value
+        return expression.format(
+            field=self.escape_and_quote_field(cond.field),
+            value=converted,
+            backend=self,
+        )
 
     def escape_and_quote_field(self, field_name: str) -> str:
         """
@@ -241,37 +245,65 @@ class athenaBaseBackend(TextQueryBackend):
 
         return ".".join(escaped_and_quoted_parts)
 
-    def convert_value_str(self, s: SigmaString, state: ConversionState) -> str:
-        """
-        Convert a string value, applying case-insensitive conversion if needed.
-
-        Args:
-            s: The Sigma string to convert.
-            state: Current conversion state.
-
-        Returns:
-            The converted string value.
-        """
-        # Check if the SigmaString originally contained special characters.
-        # If so we need to escape the wildcard characters
-        escape_wildcards = state.processing_state.get("contains_special", False)
-
-        """Convert a SigmaString into a plain string which can be used in query."""
-        converted = s.convert(
-            self.escape_char,
-            self.wildcard_multi if escape_wildcards else "",
-            self.wildcard_single if escape_wildcards else "",
-            self.str_quote + self.add_escaped,
-            self.filter_chars,
+    def quote_string_literal(self, s: str) -> str:
+        """Quote a string as Trino string literal. Single quotes are doubled, nothing else is escaped."""
+        return (
+            self.str_quote
+            + s.replace(self.str_quote, self.str_quote_escape)
+            + self.str_quote
         )
 
-        if self.decide_string_quoting(s):
-            converted = self.quote_string(converted)
+    def _apply_case(self, s: SigmaString, converted: str) -> str:
+        # Trino's lower() maps characters one to one, unlike Python's casefold() (e.g. for "ß").
+        if isinstance(s, SigmaCasedString):
+            return converted
+        return converted.lower()
 
-        if not isinstance(s, SigmaCasedString):
-            converted = converted.casefold()
+    def convert_value_str_literal(self, s: SigmaString) -> str:
+        """
+        Convert a SigmaString without wildcards into a quoted string literal for equality and IN
+        comparisons. Backslashes and wildcard characters are literal here and are not escaped.
+        """
+        converted = s.convert(
+            escape_char=None,
+            wildcard_multi=None,
+            wildcard_single=None,
+            filter_chars=self.filter_chars,
+        )
+        return self.quote_string_literal(self._apply_case(s, converted))
 
-        return converted
+    def convert_value_like(self, s: SigmaString) -> str:
+        """
+        Convert a SigmaString with wildcards into a quoted LIKE pattern. Literal %, _ and backslashes
+        are escaped with a backslash, which the LIKE expressions declare with ESCAPE '\\'.
+        """
+        converted = s.convert(
+            self.escape_char,
+            self.wildcard_multi,
+            self.wildcard_single,
+            self.add_escaped,
+            self.filter_chars,
+        )
+        return self.quote_string_literal(self._apply_case(s, converted))
+
+    def convert_value_str(self, s: SigmaString, state: ConversionState) -> str:
+        """
+        Convert a string value used in an equality context. Strings with wildcards are converted
+        into LIKE patterns by convert_condition_field_eq_val_str and never reach this method there.
+        """
+        if s.contains_special():
+            return self.convert_value_like(s)
+        return self.convert_value_str_literal(s)
+
+    def convert_value_re(
+        self, r: SigmaRegularExpression, state: ConversionState
+    ) -> Union[str, DeferredQueryExpression]:
+        """Convert a regular expression into the content of a Trino string literal."""
+        return (
+            super()
+            .convert_value_re(r, state)
+            .replace(self.str_quote, self.str_quote_escape)
+        )
 
     def convert_condition_as_in_expression(
         self, cond: Union[ConditionOR, ConditionAND], state: ConversionState
