@@ -208,3 +208,34 @@ correlation:
     )
     with pytest.raises(NotImplementedError) as exc_info:
         athena_backend.convert(correlation_rule)
+
+
+def test_event_count_correlation_rule_without_groupby(athena_backend: athenaBackend):
+    correlation_rule = SigmaCollection.from_yaml(
+        """
+title: Base rule
+name: base_rule
+status: test
+logsource:
+    category: test
+detection:
+    selection:
+        fieldA: value1
+    condition: selection
+---
+title: Multiple occurrences of base event
+status: test
+correlation:
+    type: event_count
+    rules:
+        - base_rule
+    timespan: 15m
+    condition:
+        gte: 10
+            """
+    )
+    assert athena_backend.convert(correlation_rule) == [
+        """WITH combined_events AS (SELECT * FROM <TABLE> WHERE LOWER(fieldA) = 'value1'), """
+        """event_counts AS (SELECT *, COUNT(*) OVER (ORDER BY time RANGE BETWEEN INTERVAL '900' SECOND PRECEDING AND CURRENT ROW) as correlation_event_count FROM combined_events) """
+        """SELECT * FROM event_counts WHERE correlation_event_count >= 10"""
+    ]
