@@ -19,6 +19,7 @@ from sigma.types import (
     SigmaCasedString,
     SigmaCompareExpression,
     SigmaFieldReference,
+    SigmaNumber,
     SigmaString,
     SpecialChars,
 )
@@ -273,6 +274,24 @@ class athenaBaseBackend(TextQueryBackend):
 
         return converted
 
+    def decide_convert_condition_as_in_expression(
+        self, cond: Union[ConditionOR, ConditionAND], state: ConversionState
+    ) -> bool:
+        """
+        Only build IN lists whose values are all strings or all numbers.
+
+        Strings are compared case-insensitively with LOWER(field), which fails on numeric columns,
+        while numbers are compared without LOWER(). A mixed list can't use either form, so it is
+        converted as separate comparisons joined with OR.
+        """
+        if not super().decide_convert_condition_as_in_expression(cond, state):
+            return False
+
+        values = [arg.value for arg in cond.args]
+        return all(isinstance(v, SigmaString) for v in values) or all(
+            isinstance(v, SigmaNumber) for v in values
+        )
+
     def convert_condition_as_in_expression(
         self, cond: Union[ConditionOR, ConditionAND], state: ConversionState
     ) -> Union[str, DeferredQueryExpression]:
@@ -287,7 +306,10 @@ class athenaBaseBackend(TextQueryBackend):
             The converted query string or deferred expression.
         """
         field = self.escape_and_quote_field(cond.args[0].field)
-        if not isinstance(cond.args[0].value, SigmaCasedString):
+        # LOWER() only applies to strings; numeric lists are compared as numbers.
+        if isinstance(cond.args[0].value, SigmaString) and not isinstance(
+            cond.args[0].value, SigmaCasedString
+        ):
             field = f"LOWER({field})"
 
         return self.field_in_list_expression.format(

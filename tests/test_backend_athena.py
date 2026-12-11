@@ -857,3 +857,51 @@ def test_athena_numeric_range_and_cased(athena_backend: athenaBackend):
             "SELECT * FROM <TABLE> WHERE fieldA > 10 AND fieldA < 100 AND fieldB = 'ExactValue'"
         ]
     )
+
+
+def test_athena_in_list_numbers_without_lower(athena_backend: athenaBackend):
+    assert (
+        athena_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+            title: Test
+            status: test
+            logsource:
+                category: test_category
+                product: test_product
+            detection:
+                sel:
+                    EventID:
+                        - 4624
+                        - 4625
+                condition: sel
+        """
+            )
+        )
+        == ["SELECT * FROM <TABLE> WHERE EventID IN (4624, 4625)"]
+    )
+
+
+def test_athena_in_list_mixed_types_not_merged(athena_backend: athenaBackend):
+    assert (
+        athena_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+            title: Test
+            status: test
+            logsource:
+                category: test_category
+                product: test_product
+            detection:
+                sel:
+                    EventID:
+                        - 4624
+                        - ValueA
+                condition: sel
+        """
+            )
+        )
+        == [
+            "SELECT * FROM <TABLE> WHERE EventID = 4624 OR LOWER(EventID) = 'valuea'"
+        ]
+    )
