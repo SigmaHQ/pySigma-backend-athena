@@ -2,6 +2,7 @@ from typing import Any, ClassVar, Dict, Optional
 
 from sigma.conversion.state import ConversionState
 from sigma.correlations import (
+    SigmaCorrelationConditionOperator,
     SigmaCorrelationRule,
     SigmaCorrelationTypeLiteral,
 )
@@ -164,6 +165,18 @@ class athenaBackend(athenaBaseBackend):
     }
     temporal_condition_expression: ClassVar[Optional[Dict[str, str]]] = None
     temporal_ordered_condition_expression: ClassVar[Optional[Dict[str, str]]] = None
+
+    # Trino compares with = (and != or <>); == is a syntax error.
+    correlation_condition_mapping: ClassVar[
+        Dict[SigmaCorrelationConditionOperator, str]
+    ] = {
+        SigmaCorrelationConditionOperator.LT: "<",
+        SigmaCorrelationConditionOperator.LTE: "<=",
+        SigmaCorrelationConditionOperator.GT: ">",
+        SigmaCorrelationConditionOperator.GTE: ">=",
+        SigmaCorrelationConditionOperator.EQ: "=",
+        SigmaCorrelationConditionOperator.NEQ: "!=",
+    }
 
     # Correlation query conversion
     # The following methods are used to convert Sigma correlation rules into queries. The conversion
