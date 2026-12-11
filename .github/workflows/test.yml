@@ -18,6 +18,9 @@ jobs:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     steps:
+      - name: Start Trino
+        if: ${{ runner.os == 'Linux' }}
+        run: docker run -d --name trino -p 8080:8080 trinodb/trino:484
       - uses: actions/checkout@v7
       - name: Install Poetry
         run: pipx install poetry
@@ -28,7 +31,19 @@ jobs:
           cache: poetry
       - name: Install dependencies
         run: poetry install
+      - name: Wait for Trino
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          for i in $(seq 1 90); do
+            curl -sf http://localhost:8080/v1/info | grep -q '"starting":false' && exit 0
+            sleep 2
+          done
+          docker logs trino
+          exit 1
       - name: Run tests
+        env:
+          # Integration tests against Trino must not be skipped where the container runs.
+          TRINO_REQUIRED: ${{ runner.os == 'Linux' && '1' || '' }}
         run: poetry run pytest --cov=sigma --cov-report term --cov-report xml:cov.xml -vv
       - name: Store coverage for badge
         if: ${{ runner.os == 'Linux' }}
