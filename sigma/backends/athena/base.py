@@ -24,6 +24,24 @@ from sigma.types import (
 )
 
 
+# Reserved keywords that must be double-quoted when used as identifiers. Union of the Trino list
+# (https://trino.io/docs/current/language/reserved.html) and the Athena list for DML statements
+# (https://docs.aws.amazon.com/athena/latest/ug/reserved-words.html). Quoting a non-reserved
+# identifier is harmless, so a word in only one of the lists is quoted as well.
+RESERVED_KEYWORDS: frozenset[str] = frozenset(
+    """
+    ALTER AND AS AUTO BETWEEN BY CASE CAST CONSTRAINT CREATE CROSS CUBE CURRENT_CATALOG
+    CURRENT_DATE CURRENT_PATH CURRENT_ROLE CURRENT_SCHEMA CURRENT_TIME CURRENT_TIMESTAMP
+    CURRENT_USER DEALLOCATE DELETE DESCRIBE DISTINCT DROP ELSE END ESCAPE EXCEPT EXECUTE EXISTS
+    EXTRACT FALSE FIRST FOR FROM FULL GROUP GROUPING HAVING IN INNER INSERT INTERSECT INTO IS JOIN
+    JSON_ARRAY JSON_EXISTS JSON_OBJECT JSON_QUERY JSON_SERIALIZE JSON_TABLE JSON_VALUE LAST LEFT
+    LIKE LISTAGG LOCALTIME LOCALTIMESTAMP NATURAL NORMALIZE NOT NULL OF ON OR ORDER OUTER OVERLAPS
+    PREPARE RECURSIVE RIGHT ROLLUP SELECT SKIP TABLE THEN TRIM TRUE UESCAPE UNION UNNEST USING
+    VALUES WHEN WHERE WITH
+    """.split()
+)
+
+
 class athenaBaseBackend(TextQueryBackend):
     """
     Athena backend for converting Sigma rules into Athena-compatible SQL queries.
@@ -93,6 +111,7 @@ class athenaBaseBackend(TextQueryBackend):
 
     # Field quoting and escaping
     field_quote: ClassVar[str] = '"'  # Character to quote field names
+    field_escape: ClassVar[str] = '"'  # A " inside a quoted identifier is doubled
     field_quote_pattern: ClassVar[Pattern] = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
     field_quote_pattern_negation: ClassVar[bool] = (
         True  # Quote fields that don't match the pattern
@@ -232,14 +251,23 @@ class athenaBaseBackend(TextQueryBackend):
 
         # We need to support accessing map<string,string> fields (although we'll only support them at the top level).
         if parts[0] in self._element_at_fields:
-            return f"""element_at({parts[0]}, '{".".join(parts[1:])}')"""
+            # The map key is a string literal, in which a single quote is doubled.
+            key = ".".join(parts[1:]).replace("'", "''")
+            return f"element_at({self._escape_and_quote_field_part(parts[0])}, '{key}')"
 
-        escaped_and_quoted_parts: list[str] = []
+        return ".".join(self._escape_and_quote_field_part(s) for s in parts)
 
-        for s in parts:
-            escaped_and_quoted_parts.append(super().escape_and_quote_field(s))
+    def _escape_and_quote_field_part(self, part: str) -> str:
+        """
+        Escape and quote a single identifier of a (possibly dotted) field name.
 
-        return ".".join(escaped_and_quoted_parts)
+        Identifiers that are not plain names are quoted with " (an embedded " is doubled), and so
+        are reserved keywords like order or group, which Trino can't parse as unquoted identifiers.
+        """
+        escaped = super().escape_and_quote_field(part)
+        if part.upper() in RESERVED_KEYWORDS and escaped == part:
+            return self.field_quote + part + self.field_quote
+        return escaped
 
     def convert_value_str(self, s: SigmaString, state: ConversionState) -> str:
         """
