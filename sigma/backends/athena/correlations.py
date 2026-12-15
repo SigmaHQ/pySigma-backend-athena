@@ -5,7 +5,10 @@ from sigma.correlations import (
     SigmaCorrelationRule,
     SigmaCorrelationTypeLiteral,
 )
-from sigma.exceptions import SigmaConversionError
+from sigma.exceptions import (
+    SigmaConversionError,
+    SigmaFeatureNotSupportedByBackendError,
+)
 from sigma.processing.pipeline import ProcessingPipeline
 from sigma.rule import SigmaRule
 
@@ -181,7 +184,7 @@ class athenaBackend(athenaBaseBackend):
             or self.default_correlation_query
         )
         if template is None:
-            raise NotImplementedError(
+            raise SigmaFeatureNotSupportedByBackendError(
                 f"Correlation rule type '{correlation_type}' is not supported by backend."
             )
 
@@ -242,7 +245,7 @@ class athenaBackend(athenaBaseBackend):
     ) -> str:
         templates = getattr(self, f"{correlation_type}_aggregation_expression")
         if templates is None:
-            raise NotImplementedError(
+            raise SigmaFeatureNotSupportedByBackendError(
                 f"Correlation type '{correlation_type}' is not supported by backend."
             )
         template = templates[method]
