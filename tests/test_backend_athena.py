@@ -461,7 +461,7 @@ def test_athena_null_check(athena_backend: athenaBackend):
 
 def test_athena_keyword_search(athena_backend: athenaBackend):
     # We don't support keywords
-    with pytest.raises(NotImplementedError) as exc_info:
+    with pytest.raises(SigmaFeatureNotSupportedByBackendError) as exc_info:
         athena_backend.convert(
             SigmaCollection.from_yaml(
                 """
@@ -477,6 +477,60 @@ def test_athena_keyword_search(athena_backend: athenaBackend):
             """
             )
         )
+
+def test_athena_keyword_search_number(athena_backend: athenaBackend):
+    # Numeric keywords are not supported either
+    with pytest.raises(
+        SigmaFeatureNotSupportedByBackendError, match="Value-only number expressions"
+    ):
+        athena_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                title: Test Numeric Keyword Search
+                status: test
+                logsource:
+                    category: test_category
+                    product: test_product
+                detection:
+                    keywords:
+                        - 123
+                    condition: keywords
+            """
+            )
+        )
+
+
+def test_athena_keyword_search_collect_errors():
+    # With collect_errors (sigma convert --skip-unsupported) unsupported rules are skipped
+    backend = athenaBackend(collect_errors=True)
+    result = backend.convert(
+        SigmaCollection.from_yaml(
+            """
+title: Test Keyword Search
+status: test
+logsource:
+    category: test_category
+    product: test_product
+detection:
+    keywords:
+        - suspicious
+    condition: keywords
+---
+title: Test Field Search
+status: test
+logsource:
+    category: test_category
+    product: test_product
+detection:
+    sel:
+        fieldA: valueA
+    condition: sel
+        """
+        )
+    )
+    assert result == ["SELECT * FROM <TABLE> WHERE LOWER(fieldA) = 'valuea'"]
+    assert len(backend.errors) == 1
+    assert isinstance(backend.errors[0][1], SigmaFeatureNotSupportedByBackendError)
 
 
 def test_athena_complex_combination(athena_backend: athenaBackend):

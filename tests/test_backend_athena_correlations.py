@@ -1,5 +1,6 @@
 import pytest
 from sigma.collection import SigmaCollection
+from sigma.exceptions import SigmaFeatureNotSupportedByBackendError
 
 from sigma.backends.athena import athenaBackend
 from tests.test_backend_athena import athena_backend
@@ -116,7 +117,7 @@ correlation:
         field: fie@ldD
             """
     )
-    with pytest.raises(NotImplementedError) as exc_info:
+    with pytest.raises(SigmaFeatureNotSupportedByBackendError) as exc_info:
         athena_backend.convert(correlation_rule)
 
 
@@ -161,7 +162,7 @@ correlation:
     timespan: 15m
 """
     )
-    with pytest.raises(NotImplementedError) as exc_info:
+    with pytest.raises(SigmaFeatureNotSupportedByBackendError) as exc_info:
         athena_backend.convert(correlation_rule)
 
 
@@ -206,5 +207,5 @@ correlation:
     timespan: 15m
 """
     )
-    with pytest.raises(NotImplementedError) as exc_info:
+    with pytest.raises(SigmaFeatureNotSupportedByBackendError) as exc_info:
         athena_backend.convert(correlation_rule)

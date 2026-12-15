@@ -176,7 +176,7 @@ This feature is automatically applied when converting rules with the backend.
 
 ## Supported Correlation Rules
 
-The Athena backend currently supports **event\_count** correlation rules. Other types (`value_count`, `temporal`, `temporal_ordered`) are not implemented and will raise `NotImplementedError`.
+The Athena backend currently supports **event\_count** correlation rules. Other types (`value_count`, `temporal`, `temporal_ordered`) are not implemented and will raise `SigmaFeatureNotSupportedByBackendError`.
 
 ### event\_count
 

@@ -12,6 +12,7 @@ from sigma.conditions import (
 from sigma.conversion.base import TextQueryBackend
 from sigma.conversion.deferred import DeferredQueryExpression
 from sigma.conversion.state import ConversionState
+from sigma.exceptions import SigmaFeatureNotSupportedByBackendError
 from sigma.modifiers import SigmaCaseSensitiveModifier
 from sigma.processing.pipeline import ProcessingPipeline
 from sigma.rule import SigmaRule
@@ -320,7 +321,7 @@ class athenaBaseBackend(TextQueryBackend):
             )
 
         if SigmaCaseSensitiveModifier in cond.parent.modifiers:
-            raise NotImplementedError(
+            raise SigmaFeatureNotSupportedByBackendError(
                 "cased is not support with fieldref for this backend at present"
             )
 
@@ -391,13 +392,13 @@ class athenaBaseBackend(TextQueryBackend):
     def convert_condition_val_str(
         self, cond: ConditionValueExpression, state: ConversionState
     ) -> Union[str, DeferredQueryExpression]:
-        raise NotImplementedError(
+        raise SigmaFeatureNotSupportedByBackendError(
             "Value-only string expressions (i.e Full Text Search or 'keywords' search) are not supported by the backend."
         )
 
     def convert_condition_val_num(
         self, cond: ConditionValueExpression, state: ConversionState
     ) -> Union[str, DeferredQueryExpression]:
-        raise NotImplementedError(
+        raise SigmaFeatureNotSupportedByBackendError(
             "Value-only number expressions (i.e Full Text Search or 'keywords' search) are not supported by the backend."
         )
