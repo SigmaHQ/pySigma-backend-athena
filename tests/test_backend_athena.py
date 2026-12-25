@@ -971,3 +971,51 @@ def test_athena_select_reserved_field_names(athena_backend: athenaBackend):
     ) == [
         'SELECT "order", "group" as grp FROM <TABLE> WHERE LOWER(fieldA) = \'valuea\''
     ]
+
+
+def test_athena_in_list_numbers_without_lower(athena_backend: athenaBackend):
+    assert (
+        athena_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+            title: Test
+            status: test
+            logsource:
+                category: test_category
+                product: test_product
+            detection:
+                sel:
+                    EventID:
+                        - 4624
+                        - 4625
+                condition: sel
+        """
+            )
+        )
+        == ["SELECT * FROM <TABLE> WHERE EventID IN (4624, 4625)"]
+    )
+
+
+def test_athena_in_list_mixed_types_not_merged(athena_backend: athenaBackend):
+    assert (
+        athena_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+            title: Test
+            status: test
+            logsource:
+                category: test_category
+                product: test_product
+            detection:
+                sel:
+                    EventID:
+                        - 4624
+                        - ValueA
+                condition: sel
+        """
+            )
+        )
+        == [
+            "SELECT * FROM <TABLE> WHERE EventID = 4624 OR LOWER(EventID) = 'valuea'"
+        ]
+    )
