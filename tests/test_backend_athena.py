@@ -461,7 +461,7 @@ def test_athena_null_check(athena_backend: athenaBackend):
 
 def test_athena_keyword_search(athena_backend: athenaBackend):
     # We don't support keywords
-    with pytest.raises(NotImplementedError) as exc_info:
+    with pytest.raises(SigmaFeatureNotSupportedByBackendError) as exc_info:
         athena_backend.convert(
             SigmaCollection.from_yaml(
                 """
@@ -477,6 +477,60 @@ def test_athena_keyword_search(athena_backend: athenaBackend):
             """
             )
         )
+
+def test_athena_keyword_search_number(athena_backend: athenaBackend):
+    # Numeric keywords are not supported either
+    with pytest.raises(
+        SigmaFeatureNotSupportedByBackendError, match="Value-only number expressions"
+    ):
+        athena_backend.convert(
+            SigmaCollection.from_yaml(
+                """
+                title: Test Numeric Keyword Search
+                status: test
+                logsource:
+                    category: test_category
+                    product: test_product
+                detection:
+                    keywords:
+                        - 123
+                    condition: keywords
+            """
+            )
+        )
+
+
+def test_athena_keyword_search_collect_errors():
+    # With collect_errors (sigma convert --skip-unsupported) unsupported rules are skipped
+    backend = athenaBackend(collect_errors=True)
+    result = backend.convert(
+        SigmaCollection.from_yaml(
+            """
+title: Test Keyword Search
+status: test
+logsource:
+    category: test_category
+    product: test_product
+detection:
+    keywords:
+        - suspicious
+    condition: keywords
+---
+title: Test Field Search
+status: test
+logsource:
+    category: test_category
+    product: test_product
+detection:
+    sel:
+        fieldA: valueA
+    condition: sel
+        """
+        )
+    )
+    assert result == ["SELECT * FROM <TABLE> WHERE LOWER(fieldA) = 'valuea'"]
+    assert len(backend.errors) == 1
+    assert isinstance(backend.errors[0][1], SigmaFeatureNotSupportedByBackendError)
 
 
 def test_athena_complex_combination(athena_backend: athenaBackend):
@@ -857,3 +911,63 @@ def test_athena_numeric_range_and_cased(athena_backend: athenaBackend):
             "SELECT * FROM <TABLE> WHERE fieldA > 10 AND fieldA < 100 AND fieldB = 'ExactValue'"
         ]
     )
+
+
+def _convert_field(backend: athenaBackend, field: str) -> str:
+    rule = SigmaCollection.from_yaml(
+        f"""
+            title: Test
+            status: test
+            logsource:
+                category: test_category
+                product: test_product
+            detection:
+                sel:
+                    '{field.replace("'", "''")}': valueA
+                condition: sel
+        """
+    )
+    return backend.convert(rule)[0]
+
+
+@pytest.mark.parametrize(
+    "field,expected",
+    [
+        ("order", '"order"'),
+        ("group.name", '"group".name'),
+        ("actor.Order.uid", 'actor."Order".uid'),
+        ("actor.user.uid", "actor.user.uid"),
+        ('fie"ld', '"fie""ld"'),
+        ("unmapped.it's", "element_at(unmapped, 'it''s')"),
+    ],
+)
+def test_athena_field_name_quoting(
+    athena_backend: athenaBackend, field: str, expected: str
+):
+    assert (
+        _convert_field(athena_backend, field)
+        == f"SELECT * FROM <TABLE> WHERE LOWER({expected}) = 'valuea'"
+    )
+
+
+def test_athena_select_reserved_field_names(athena_backend: athenaBackend):
+    assert athena_backend.convert(
+        SigmaCollection.from_yaml(
+            """
+            title: Test
+            status: test
+            logsource:
+                category: test_category
+                product: test_product
+            fields:
+                - order
+                - group as grp
+            detection:
+                sel:
+                    fieldA: valueA
+                condition: sel
+        """
+        )
+    ) == [
+        'SELECT "order", "group" as grp FROM <TABLE> WHERE LOWER(fieldA) = \'valuea\''
+    ]

@@ -1,6 +1,6 @@
 import pytest
 from sigma.collection import SigmaCollection
-from sigma.exceptions import SigmaValueError
+from sigma.exceptions import SigmaFeatureNotSupportedByBackendError, SigmaValueError
 
 from sigma.backends.athena import athenaBackend
 
@@ -86,7 +86,7 @@ def test_athena_cased_endswith(athena_backend: athenaBackend):
 def test_athena_cased_fieldref(athena_backend: athenaBackend):
 
     with pytest.raises(
-        NotImplementedError,
+        SigmaFeatureNotSupportedByBackendError,
         match="cased is not support with fieldref for this backend at present",
     ):
         athena_backend.convert(
