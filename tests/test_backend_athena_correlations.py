@@ -240,3 +240,40 @@ correlation:
         """event_counts AS (SELECT *, COUNT(*) OVER (ORDER BY time RANGE BETWEEN INTERVAL '900' SECOND PRECEDING AND CURRENT ROW) as correlation_event_count FROM combined_events) """
         """SELECT * FROM event_counts WHERE correlation_event_count >= 10"""
     ]
+
+
+@pytest.mark.parametrize(
+    "condition,expected",
+    [("eq: 10", "= 10"), ("neq: 10", "!= 10"), ("lt: 10", "< 10")],
+)
+def test_event_count_correlation_condition_operators(
+    athena_backend: athenaBackend, condition: str, expected: str
+):
+    correlation_rule = SigmaCollection.from_yaml(
+        f"""
+title: Base rule
+name: base_rule
+status: test
+logsource:
+    category: test
+detection:
+    selection:
+        fieldA: value1
+    condition: selection
+---
+title: Exactly ten base events
+status: test
+correlation:
+    type: event_count
+    rules:
+        - base_rule
+    group-by:
+        - fieldC
+    timespan: 15m
+    condition:
+        {condition}
+            """
+    )
+    assert athena_backend.convert(correlation_rule)[0].endswith(
+        f"SELECT * FROM event_counts WHERE correlation_event_count {expected}"
+    )
