@@ -18,7 +18,7 @@ Issues = "https://github.com/nsmithuk/pySigma-backend-athena/issues"
 Source = "https://github.com/nsmithuk/pySigma-backend-athena"
 
 [tool.poetry]
-version = "0.2.0"
+version = "0.3.0"
 repository = "https://github.com/nsmithuk/pySigma-backend-athena"
 readme = "README.md"
 classifiers = [
@@ -29,6 +29,7 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Programming Language :: Python :: Implementation :: PyPy",
 ]
 packages = [
@@ -37,14 +38,14 @@ packages = [
 
 [tool.poetry.dependencies]
 python = "^3.11"
-pysigma = "^2.2.0"
+pysigma = "^2.4.0"
 
 [tool.poetry.group.dev.dependencies]
 defusedxml = "^0.7"
 pytest = "^9.2.0"
 pytest-cov = "^7.1.0"
 coverage = "^7.18.0"
-black = "^26.10.1"
+black = "^26.12.0"
 isort = "^9.0.2"
 
 [tool.isort]
