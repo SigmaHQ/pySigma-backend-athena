@@ -996,11 +996,21 @@ def test_athena_in_list_numbers_without_lower(athena_backend: athenaBackend):
     )
 
 
-def test_athena_in_list_mixed_types_not_merged(athena_backend: athenaBackend):
-    assert (
-        athena_backend.convert(
-            SigmaCollection.from_yaml(
-                """
+@pytest.mark.parametrize(
+    "field, values",
+    [
+        ("EventID", "[4624, ValueA]"),
+        ("EventID", "[ValueA, 4624]"),
+        ("EventID", "[4624, 'Value*']"),
+        ("EventID", "[4624, ValueA, null]"),
+        ("EventID|all", "[4624, ValueA]"),
+    ],
+)
+def test_athena_mixed_type_list_not_supported(
+    athena_backend: athenaBackend, field: str, values: str
+):
+    rule = SigmaCollection.from_yaml(
+        f"""
             title: Test
             status: test
             logsource:
@@ -1008,14 +1018,59 @@ def test_athena_in_list_mixed_types_not_merged(athena_backend: athenaBackend):
                 product: test_product
             detection:
                 sel:
-                    EventID:
-                        - 4624
-                        - ValueA
+                    {field}: {values}
                 condition: sel
         """
-            )
-        )
-        == [
-            "SELECT * FROM <TABLE> WHERE EventID = 4624 OR LOWER(EventID) = 'valuea'"
-        ]
     )
+    with pytest.raises(
+        SigmaFeatureNotSupportedByBackendError,
+        match="both numbers and strings.*EventID",
+    ):
+        athena_backend.convert(rule)
+
+
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        ("['4624', ValueA]", "LOWER(EventID) IN ('4624', 'valuea')"),
+        ("[4624, null]", "EventID = 4624 OR EventID IS NULL"),
+        ("[ValueA, null]", "LOWER(EventID) = 'valuea' OR EventID IS NULL"),
+    ],
+)
+def test_athena_single_type_list_supported(
+    athena_backend: athenaBackend, values: str, expected: str
+):
+    rule = SigmaCollection.from_yaml(
+        f"""
+            title: Test
+            status: test
+            logsource:
+                category: test_category
+                product: test_product
+            detection:
+                sel:
+                    EventID: {values}
+                condition: sel
+        """
+    )
+    assert athena_backend.convert(rule) == [f"SELECT * FROM <TABLE> WHERE {expected}"]
+
+
+def test_athena_different_fields_with_different_types(athena_backend: athenaBackend):
+    rule = SigmaCollection.from_yaml(
+        """
+            title: Test
+            status: test
+            logsource:
+                category: test_category
+                product: test_product
+            detection:
+                sel:
+                    EventID: 4624
+                    User: ValueA
+                condition: sel
+        """
+    )
+    assert athena_backend.convert(rule) == [
+        "SELECT * FROM <TABLE> WHERE EventID = 4624 AND LOWER(User) = 'valuea'"
+    ]

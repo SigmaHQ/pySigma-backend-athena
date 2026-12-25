@@ -21,6 +21,8 @@ functions—aren't implemented; see the Limitations section below.
 ## Limitations
 
 - Full-text searches (value-only expressions) are not supported.
+- A list that mixes numbers and strings for one field (e.g. `[4624, ValueA]`) is not supported, because Trino can't
+  compare a column with both. If the column contains text, quote the numbers in the rule: `['4624', ValueA]`.
 - At present, only the `event_count` correlation rule type is supported.
 
 ---

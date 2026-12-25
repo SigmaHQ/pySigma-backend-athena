@@ -342,8 +342,8 @@ class athenaBaseBackend(TextQueryBackend):
         Only build IN lists whose values are all strings or all numbers.
 
         Strings are compared case-insensitively with LOWER(field), which fails on numeric columns,
-        while numbers are compared without LOWER(). A mixed list can't use either form, so it is
-        converted as separate comparisons joined with OR.
+        while numbers are compared without LOWER(). Mixed lists are rejected later by
+        _reject_mixed_value_types.
         """
         if not super().decide_convert_condition_as_in_expression(cond, state):
             return False
@@ -352,6 +352,46 @@ class athenaBaseBackend(TextQueryBackend):
         return all(isinstance(v, SigmaString) for v in values) or all(
             isinstance(v, SigmaNumber) for v in values
         )
+
+    def _reject_mixed_value_types(self, cond: Union[ConditionOR, ConditionAND]) -> None:
+        """
+        Raise an error if a field is compared with numbers as well as strings in one condition.
+
+        Trino has no implicit conversion between numbers and strings: LOWER(field) fails on numeric
+        columns and field = 1 fails on text columns. The column type is unknown here, so there is no
+        query that is valid for such a condition.
+        """
+        number_fields = set()
+        string_fields = set()
+        for arg in cond.args:
+            if isinstance(arg, ConditionFieldEqualsValueExpression):
+                if isinstance(arg.value, SigmaNumber):
+                    number_fields.add(arg.field)
+                elif isinstance(arg.value, SigmaString):
+                    string_fields.add(arg.field)
+
+        mixed_fields = sorted(number_fields & string_fields)
+        if mixed_fields:
+            raise SigmaFeatureNotSupportedByBackendError(
+                f"Comparing a field with both numbers and strings is not supported by the backend "
+                f"(affected: {', '.join(mixed_fields)}). Quote the numbers in the rule if the "
+                f"column contains text.",
+                source=cond.source,
+            )
+
+    def convert_condition_or(
+        self, cond: ConditionOR, state: ConversionState
+    ) -> Union[str, DeferredQueryExpression, None]:
+        """Conversion of OR conditions. Mixed numbers and strings for one field are rejected."""
+        self._reject_mixed_value_types(cond)
+        return super().convert_condition_or(cond, state)
+
+    def convert_condition_and(
+        self, cond: ConditionAND, state: ConversionState
+    ) -> Union[str, DeferredQueryExpression, None]:
+        """Conversion of AND conditions. Mixed numbers and strings for one field are rejected."""
+        self._reject_mixed_value_types(cond)
+        return super().convert_condition_and(cond, state)
 
     def convert_condition_as_in_expression(
         self, cond: Union[ConditionOR, ConditionAND], state: ConversionState
