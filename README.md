@@ -148,6 +148,62 @@ You can also use this pipeline from the CLI:
 sigma convert -t athena -O aws_table_region=eu-west-2 -p athena_security_lake_table_name rules/cloud/aws/cloudtrail/
 ```
 
+### Using with the OCSF pipeline
+
+AWS Security Lake tables use [OCSF](https://schema.ocsf.io/) field names. This backend does not map field names, so
+rules written with log source field names (such as Sysmon's `DestinationPort`) need a field mapping pipeline, for
+example [pySigma-pipeline-ocsf](https://github.com/SigmaHQ/pySigma-pipeline-ocsf). It maps the fields of the log source
+categories it supports and adds a condition on the OCSF event class. It can be combined with the Security Lake table
+name pipeline above:
+
+```python
+from sigma.backends.athena import athenaBackend
+from sigma.collection import SigmaCollection
+from sigma.pipelines.athena import athena_pipeline_security_lake_table_name
+from sigma.pipelines.ocsf import ocsf_pipeline
+
+backend = athenaBackend(
+    processing_pipeline=ocsf_pipeline() + athena_pipeline_security_lake_table_name(),
+    aws_table_region="eu-west-2",
+    element_at_fields=["unmapped"],
+)
+
+rule = SigmaCollection.from_yaml(
+    """
+title: DNS Query for an Onion Domain
+status: test
+logsource:
+  category: dns
+  product: aws
+  service: route53
+detection:
+  selection:
+    query|endswith: '.onion'
+  condition: selection
+"""
+)
+print(backend.convert(rule)[0])
+```
+
+Gives:
+```sql
+SELECT * FROM amazon_security_lake_table_eu_west_2_route53_2_0 WHERE LOWER(class_name) = 'dns activity' AND LOWER(query.hostname) LIKE '%.onion' ESCAPE '\'
+```
+
+Or from the CLI:
+```shell
+sigma convert -t athena -p ocsf -p athena_security_lake_table_name -O aws_table_region=eu-west-2 -O element_at_fields=unmapped rules/
+```
+
+Notes:
+* The OCSF pipeline maps fields without an OCSF attribute to `unmapped.<name>`. `unmapped` is a `map<string,string>`
+  column in Security Lake, so set the `element_at_fields` backend option as above to query it with
+  `element_at(unmapped, '<name>')`.
+* Rules of generic categories such as `network_connection` have no AWS `product`/`service`, so the Security Lake pipeline
+  sets no table name for them. Set it with the `table` backend option or with your own pipeline, as shown above.
+* The OCSF pipeline doesn't map the fields of `product: aws` log sources such as CloudTrail, so these rules keep their
+  CloudTrail field names (`eventName`, `eventSource`).
+
 ### Select Column Names
 
 The backend supports the [fields](https://sigmahq.io/sigma-specification/specification/sigma-rules-specification.html#fields) attribute in Sigma rules. 
