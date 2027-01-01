@@ -108,6 +108,9 @@ class athenaBaseBackend(TextQueryBackend):
     or_token: ClassVar[str] = "OR"
     and_token: ClassVar[str] = "AND"
     not_token: ClassVar[str] = "NOT"
+    # In SQL, a comparison with NULL (missing field) is NULL and NOT NULL is NULL again. Sigma expects
+    # a negated condition to match if the field is missing, therefore NULL is mapped to false first.
+    not_expression: ClassVar[str] = "NOT COALESCE({expr}, false)"
     eq_token: ClassVar[str] = " = "  # Token for field-value equality
 
     # Field quoting and escaping
@@ -200,6 +203,18 @@ class athenaBaseBackend(TextQueryBackend):
     deferred_only_query: ClassVar[str] = ""
 
     # ----------------------------------------------------------------------------------------------------------
+
+    def convert_condition_not(
+        self, cond: ConditionNOT, state: ConversionState
+    ) -> Union[str, DeferredQueryExpression, None]:
+        """Conversion of NOT conditions with NULL handling (see not_expression)."""
+        arg = cond.args[0]
+        if arg is None:  # pragma: no cover
+            return None
+        expr = self.convert_condition(arg, state)
+        if isinstance(expr, DeferredQueryExpression):  # pragma: no cover
+            return expr.negate()
+        return self.not_expression.format(expr=expr)
 
     def convert_condition_field_eq_val_str(
         self, cond: ConditionFieldEqualsValueExpression, state: ConversionState

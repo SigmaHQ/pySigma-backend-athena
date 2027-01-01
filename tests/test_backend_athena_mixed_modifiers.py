@@ -124,7 +124,7 @@ def test_athena_not_fieldref_case_insensitive(athena_backend: athenaBackend):
         """
             )
         )
-        == ["SELECT * FROM <TABLE> WHERE NOT LOWER(fieldA) = LOWER(fieldB)"]
+        == ["SELECT * FROM <TABLE> WHERE NOT COALESCE(LOWER(fieldA) = LOWER(fieldB), false)"]
     )
 
 
