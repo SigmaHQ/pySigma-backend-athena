@@ -2,10 +2,14 @@ from typing import Any, ClassVar, Dict, Optional
 
 from sigma.conversion.state import ConversionState
 from sigma.correlations import (
+    SigmaCorrelationConditionOperator,
     SigmaCorrelationRule,
     SigmaCorrelationTypeLiteral,
 )
-from sigma.exceptions import SigmaConversionError
+from sigma.exceptions import (
+    SigmaConversionError,
+    SigmaFeatureNotSupportedByBackendError,
+)
 from sigma.processing.pipeline import ProcessingPipeline
 from sigma.rule import SigmaRule
 
@@ -123,7 +127,7 @@ class athenaBackend(athenaBaseBackend):
     event_count_aggregation_expression: ClassVar[Optional[Dict[str, str]]] = {
         # "default": "WITH event_counts AS (SELECT {selectfields}, COUNT(*) OVER ({over}) as event_count FROM {table} WHERE {search} ORDER BY {timefield})"
         # "default": "PARTITION BY {groupby} ORDER BY {timefield} RANGE BETWEEN INTERVAL '{timespan}' SECOND PRECEDING AND CURRENT ROW"
-        "default": "SELECT *, COUNT(*) OVER (PARTITION BY {groupby} ORDER BY {timefield} RANGE BETWEEN INTERVAL '{timespan}' SECOND PRECEDING AND CURRENT ROW) as correlation_event_count FROM combined_events"
+        "default": "SELECT *, COUNT(*) OVER ({groupby}ORDER BY {timefield} RANGE BETWEEN INTERVAL '{timespan}' SECOND PRECEDING AND CURRENT ROW) as correlation_event_count FROM combined_events"
     }
     value_count_aggregation_expression: ClassVar[Optional[Dict[str, str]]] = {
         None  # Expression for temporal correlation rules
@@ -141,7 +145,10 @@ class athenaBackend(athenaBaseBackend):
     )
 
     # The following class variables defined the templates for the group by expression.
-    groupby_expression: ClassVar[Dict[str, str]] = {"default": "{fields}"}
+    # Without group-by fields the PARTITION BY clause is omitted entirely, because Athena rejects
+    # an empty PARTITION BY.
+    groupby_expression: ClassVar[Dict[str, str]] = {"default": "PARTITION BY {fields} "}
+    groupby_expression_nofield: ClassVar[Dict[str, str]] = {"default": ""}
     groupby_field_expression: ClassVar[Dict[str, str]] = {"default": "{field}"}
     groupby_field_expression_joiner: ClassVar[Dict[str, str]] = {"default": ", "}
 
@@ -165,6 +172,18 @@ class athenaBackend(athenaBaseBackend):
     temporal_condition_expression: ClassVar[Optional[Dict[str, str]]] = None
     temporal_ordered_condition_expression: ClassVar[Optional[Dict[str, str]]] = None
 
+    # Trino compares with = (and != or <>); == is a syntax error.
+    correlation_condition_mapping: ClassVar[
+        Dict[SigmaCorrelationConditionOperator, str]
+    ] = {
+        SigmaCorrelationConditionOperator.LT: "<",
+        SigmaCorrelationConditionOperator.LTE: "<=",
+        SigmaCorrelationConditionOperator.GT: ">",
+        SigmaCorrelationConditionOperator.GTE: ">=",
+        SigmaCorrelationConditionOperator.EQ: "=",
+        SigmaCorrelationConditionOperator.NEQ: "!=",
+    }
+
     # Correlation query conversion
     # The following methods are used to convert Sigma correlation rules into queries. The conversion
     # starts with the convert_correlation_rule method that calls correlation type specific methods
@@ -181,7 +200,7 @@ class athenaBackend(athenaBaseBackend):
             or self.default_correlation_query
         )
         if template is None:
-            raise NotImplementedError(
+            raise SigmaFeatureNotSupportedByBackendError(
                 f"Correlation rule type '{correlation_type}' is not supported by backend."
             )
 
@@ -242,7 +261,7 @@ class athenaBackend(athenaBaseBackend):
     ) -> str:
         templates = getattr(self, f"{correlation_type}_aggregation_expression")
         if templates is None:
-            raise NotImplementedError(
+            raise SigmaFeatureNotSupportedByBackendError(
                 f"Correlation type '{correlation_type}' is not supported by backend."
             )
         template = templates[method]
@@ -250,7 +269,7 @@ class athenaBackend(athenaBaseBackend):
         aggregation = template.format(
             timefield=self._time_field,
             groupby=self.convert_correlation_aggregation_groupby_from_template(
-                rule.group_by, method
+                rule.group_by or None, method
             ),
             timespan=self.convert_timespan(rule.timespan, method),
         )

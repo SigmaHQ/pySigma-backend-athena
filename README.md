@@ -21,6 +21,8 @@ functions—aren't implemented; see the Limitations section below.
 ## Limitations
 
 - Full-text searches (value-only expressions) are not supported.
+- A list that mixes numbers and strings for one field (e.g. `[4624, ValueA]`) is not supported, because Trino can't
+  compare a column with both. If the column contains text, quote the numbers in the rule: `['4624', ValueA]`.
 - At present, only the `event_count` correlation rule type is supported.
 
 ---
@@ -176,7 +178,7 @@ This feature is automatically applied when converting rules with the backend.
 
 ## Supported Correlation Rules
 
-The Athena backend currently supports **event\_count** correlation rules. Other types (`value_count`, `temporal`, `temporal_ordered`) are not implemented and will raise `NotImplementedError`.
+The Athena backend currently supports **event\_count** correlation rules. Other types (`value_count`, `temporal`, `temporal_ordered`) are not implemented and will raise `SigmaFeatureNotSupportedByBackendError`.
 
 ### event\_count
 
