@@ -120,6 +120,10 @@ class athenaBaseBackend(TextQueryBackend):
     field_quote_pattern_negation: ClassVar[bool] = (
         True  # Quote fields that don't match the pattern
     )
+    # Reserved keywords like order or group, which Trino can't parse as unquoted identifiers, are
+    # quoted as well. Applied per identifier of a dotted field name, see escape_and_quote_field.
+    field_quote_keywords: ClassVar[frozenset[str]] = RESERVED_KEYWORDS
+    field_quote_keywords_ignore_case: ClassVar[bool] = True
 
     # String value handling
     # Trino string literals only know one escape: a single quote is doubled. Backslashes are literal
@@ -204,34 +208,12 @@ class athenaBaseBackend(TextQueryBackend):
 
     # ----------------------------------------------------------------------------------------------------------
 
-    def convert_condition_not(
-        self, cond: ConditionNOT, state: ConversionState
-    ) -> Union[str, DeferredQueryExpression, None]:
-        """Conversion of NOT conditions with NULL handling (see not_expression)."""
-        arg = cond.args[0]
-        if arg is None:  # pragma: no cover
-            return None
-        expr = self.convert_condition(arg, state)
-        if isinstance(expr, DeferredQueryExpression):  # pragma: no cover
-            return expr.negate()
-        return self.not_expression.format(expr=expr)
-
     def convert_condition_field_eq_val_str(
         self, cond: ConditionFieldEqualsValueExpression, state: ConversionState
     ) -> Union[str, DeferredQueryExpression]:
         """Case-insensitive field = string value: equality for plain strings, LIKE for wildcards."""
         return self._convert_str_match(
             cond, self.eq_expression, self.wildcard_match_expression
-        )
-
-    def convert_condition_field_eq_val_str_case_sensitive(
-        self, cond: ConditionFieldEqualsValueExpression, state: ConversionState
-    ) -> Union[str, DeferredQueryExpression]:
-        """Case-sensitive field = string value: equality for plain strings, LIKE for wildcards."""
-        return self._convert_str_match(
-            cond,
-            self.case_sensitive_match_expression,
-            self.case_sensitive_wildcard_match_expression,
         )
 
     def _convert_str_match(
@@ -286,12 +268,9 @@ class athenaBaseBackend(TextQueryBackend):
         Escape and quote a single identifier of a (possibly dotted) field name.
 
         Identifiers that are not plain names are quoted with " (an embedded " is doubled), and so
-        are reserved keywords like order or group, which Trino can't parse as unquoted identifiers.
+        are reserved keywords (field_quote_keywords).
         """
-        escaped = super().escape_and_quote_field(part)
-        if part.upper() in RESERVED_KEYWORDS and escaped == part:
-            return self.field_quote + part + self.field_quote
-        return escaped
+        return super().escape_and_quote_field(part)
 
     def quote_string_literal(self, s: str) -> str:
         """Quote a string as Trino string literal. Single quotes are doubled, nothing else is escaped."""
@@ -342,6 +321,10 @@ class athenaBaseBackend(TextQueryBackend):
         if s.contains_special():
             return self.convert_value_like(s)
         return self.convert_value_str_literal(s)
+
+    def convert_value_str_case_sensitive_wildcard(self, s: SigmaString, state: ConversionState) -> str:
+        """Convert a |cased value with wildcards into a LIKE pattern (case_sensitive_wildcard_match_expression)."""
+        return self.convert_value_like(s)
 
     def convert_value_re(
         self, r: SigmaRegularExpression, state: ConversionState
